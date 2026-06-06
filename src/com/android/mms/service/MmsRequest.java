@@ -43,7 +43,6 @@ import android.util.SparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.internal.telephony.flags.Flags;
 import com.android.mms.service.exception.ApnException;
 import com.android.mms.service.exception.MmsHttpException;
 import com.android.mms.service.exception.MmsNetworkException;
@@ -351,7 +350,7 @@ public abstract class MmsRequest {
                 reportPossibleAnomaly(result, httpStatusCode);
                 pendingIntent.send(context, result, fillIn);
                 mMmsStats.addAtomToStorage(result, retryId, handledByCarrierApp, mMessageId,
-                        getPduLength(result, response));
+                        getPduLength(result, response), httpStatusCode);
             } catch (PendingIntent.CanceledException e) {
                 LogUtil.e(requestId, "Sending pending intent canceled", e);
             }
@@ -481,61 +480,43 @@ public abstract class MmsRequest {
     }
 
     /**
-     * Converts from {@code carrierMessagingAppResult} to a platform result code.
-     */
-    protected static int toSmsManagerResult(int carrierMessagingAppResult) {
-        switch (carrierMessagingAppResult) {
-            case CarrierMessagingService.SEND_STATUS_OK:
-                return Activity.RESULT_OK;
-            case CarrierMessagingService.SEND_STATUS_RETRY_ON_CARRIER_NETWORK:
-                return SmsManager.MMS_ERROR_RETRY;
-            default:
-                return SmsManager.MMS_ERROR_UNSPECIFIED;
-        }
-    }
-
-    /**
      * Converts from {@code carrierMessagingAppResult} to a platform result code for outbound MMS
      * requests.
      */
     protected static int toSmsManagerResultForOutboundMms(int carrierMessagingAppResult) {
-        if (Flags.temporaryFailuresInCarrierMessagingService()) {
-            switch (carrierMessagingAppResult) {
-                case CarrierMessagingService.SEND_STATUS_OK:
-                    // TODO: b/378931437 - Update to an SmsManager result code when one is
-                    // available.
-                    return Activity.RESULT_OK;
-                case CarrierMessagingService.SEND_STATUS_RETRY_ON_CARRIER_NETWORK, // fall through
-                    CarrierMessagingService.SEND_STATUS_MMS_ERROR_RETRY:
-                    return SmsManager.MMS_ERROR_RETRY;
-                case CarrierMessagingService.SEND_STATUS_ERROR: // fall through
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_UNSPECIFIED:
-                    return SmsManager.MMS_ERROR_UNSPECIFIED;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INVALID_APN:
-                    return SmsManager.MMS_ERROR_INVALID_APN;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_UNABLE_CONNECT_MMS:
-                    return SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_HTTP_FAILURE:
-                    return SmsManager.MMS_ERROR_HTTP_FAILURE;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_IO_ERROR:
-                    return SmsManager.MMS_ERROR_IO_ERROR;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_CONFIGURATION_ERROR:
-                    return SmsManager.MMS_ERROR_CONFIGURATION_ERROR;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_NO_DATA_NETWORK:
-                    return SmsManager.MMS_ERROR_NO_DATA_NETWORK;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INVALID_SUBSCRIPTION_ID:
-                    return SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INACTIVE_SUBSCRIPTION:
-                    return SmsManager.MMS_ERROR_INACTIVE_SUBSCRIPTION;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_DATA_DISABLED:
-                    return SmsManager.MMS_ERROR_DATA_DISABLED;
-                case CarrierMessagingService.SEND_STATUS_MMS_ERROR_MMS_DISABLED_BY_CARRIER:
-                    return SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER;
-                default:
-                    return SmsManager.MMS_ERROR_UNSPECIFIED;
-            }
-        } else {
-            return toSmsManagerResult(carrierMessagingAppResult);
+        switch (carrierMessagingAppResult) {
+            case CarrierMessagingService.SEND_STATUS_OK:
+                // TODO: b/378931437 - Update to an SmsManager result code when one is
+                // available.
+                return Activity.RESULT_OK;
+            case CarrierMessagingService.SEND_STATUS_RETRY_ON_CARRIER_NETWORK, // fall through
+                CarrierMessagingService.SEND_STATUS_MMS_ERROR_RETRY:
+                return SmsManager.MMS_ERROR_RETRY;
+            case CarrierMessagingService.SEND_STATUS_ERROR: // fall through
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_UNSPECIFIED:
+                return SmsManager.MMS_ERROR_UNSPECIFIED;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INVALID_APN:
+                return SmsManager.MMS_ERROR_INVALID_APN;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_UNABLE_CONNECT_MMS:
+                return SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_HTTP_FAILURE:
+                return SmsManager.MMS_ERROR_HTTP_FAILURE;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_IO_ERROR:
+                return SmsManager.MMS_ERROR_IO_ERROR;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_CONFIGURATION_ERROR:
+                return SmsManager.MMS_ERROR_CONFIGURATION_ERROR;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_NO_DATA_NETWORK:
+                return SmsManager.MMS_ERROR_NO_DATA_NETWORK;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INVALID_SUBSCRIPTION_ID:
+                return SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_INACTIVE_SUBSCRIPTION:
+                return SmsManager.MMS_ERROR_INACTIVE_SUBSCRIPTION;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_DATA_DISABLED:
+                return SmsManager.MMS_ERROR_DATA_DISABLED;
+            case CarrierMessagingService.SEND_STATUS_MMS_ERROR_MMS_DISABLED_BY_CARRIER:
+                return SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER;
+            default:
+                return SmsManager.MMS_ERROR_UNSPECIFIED;
         }
     }
 
@@ -544,42 +525,38 @@ public abstract class MmsRequest {
      * requests.
      */
     protected static int toSmsManagerResultForInboundMms(int carrierMessagingAppResult) {
-        if (Flags.temporaryFailuresInCarrierMessagingService()) {
-            switch (carrierMessagingAppResult) {
-                case CarrierMessagingService.DOWNLOAD_STATUS_OK:
-                    return Activity.RESULT_OK;
-                case CarrierMessagingService.DOWNLOAD_STATUS_RETRY_ON_CARRIER_NETWORK:
-                    return SmsManager.MMS_ERROR_RETRY;
-                case CarrierMessagingService.DOWNLOAD_STATUS_ERROR: // fall through
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_UNSPECIFIED:
-                    return SmsManager.MMS_ERROR_UNSPECIFIED;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INVALID_APN:
-                    return SmsManager.MMS_ERROR_INVALID_APN;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_UNABLE_CONNECT_MMS:
-                    return SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_HTTP_FAILURE:
-                    return SmsManager.MMS_ERROR_HTTP_FAILURE;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_IO_ERROR:
-                    return SmsManager.MMS_ERROR_IO_ERROR;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_RETRY:
-                    return SmsManager.MMS_ERROR_RETRY;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_CONFIGURATION_ERROR:
-                    return SmsManager.MMS_ERROR_CONFIGURATION_ERROR;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_NO_DATA_NETWORK:
-                    return SmsManager.MMS_ERROR_NO_DATA_NETWORK;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INVALID_SUBSCRIPTION_ID:
-                    return SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INACTIVE_SUBSCRIPTION:
-                    return SmsManager.MMS_ERROR_INACTIVE_SUBSCRIPTION;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_DATA_DISABLED:
-                    return SmsManager.MMS_ERROR_DATA_DISABLED;
-                case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_MMS_DISABLED_BY_CARRIER:
-                    return SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER;
-                default:
-                    return SmsManager.MMS_ERROR_UNSPECIFIED;
-            }
-        } else {
-            return toSmsManagerResult(carrierMessagingAppResult);
+        switch (carrierMessagingAppResult) {
+            case CarrierMessagingService.DOWNLOAD_STATUS_OK:
+                return Activity.RESULT_OK;
+            case CarrierMessagingService.DOWNLOAD_STATUS_RETRY_ON_CARRIER_NETWORK:
+                return SmsManager.MMS_ERROR_RETRY;
+            case CarrierMessagingService.DOWNLOAD_STATUS_ERROR: // fall through
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_UNSPECIFIED:
+                return SmsManager.MMS_ERROR_UNSPECIFIED;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INVALID_APN:
+                return SmsManager.MMS_ERROR_INVALID_APN;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_UNABLE_CONNECT_MMS:
+                return SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_HTTP_FAILURE:
+                return SmsManager.MMS_ERROR_HTTP_FAILURE;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_IO_ERROR:
+                return SmsManager.MMS_ERROR_IO_ERROR;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_RETRY:
+                return SmsManager.MMS_ERROR_RETRY;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_CONFIGURATION_ERROR:
+                return SmsManager.MMS_ERROR_CONFIGURATION_ERROR;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_NO_DATA_NETWORK:
+                return SmsManager.MMS_ERROR_NO_DATA_NETWORK;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INVALID_SUBSCRIPTION_ID:
+                return SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_INACTIVE_SUBSCRIPTION:
+                return SmsManager.MMS_ERROR_INACTIVE_SUBSCRIPTION;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_DATA_DISABLED:
+                return SmsManager.MMS_ERROR_DATA_DISABLED;
+            case CarrierMessagingService.DOWNLOAD_STATUS_MMS_ERROR_MMS_DISABLED_BY_CARRIER:
+                return SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER;
+            default:
+                return SmsManager.MMS_ERROR_UNSPECIFIED;
         }
     }
 

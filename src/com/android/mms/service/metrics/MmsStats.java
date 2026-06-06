@@ -41,6 +41,7 @@ import com.android.internal.telephony.Phone;
 import com.android.internal.telephony.PhoneFactory;
 import com.android.internal.telephony.SmsApplication;
 import com.android.internal.telephony.flags.Flags;
+import com.android.internal.telephony.satellite.SatelliteConstants;
 import com.android.internal.telephony.satellite.SatelliteController;
 import com.android.internal.telephony.satellite.metrics.CarrierRoamingSatelliteSessionStats;
 import com.android.mms.IncomingMms;
@@ -84,19 +85,19 @@ public class MmsStats {
 
     /** Adds incoming or outgoing mms atom to storage. */
     public void addAtomToStorage(int result) {
-        addAtomToStorage(result, 0, false, 0, 0);
+        addAtomToStorage(result, 0, false, 0, 0, 0);
     }
 
     /** Adds incoming or outgoing mms atom to storage. */
     public void addAtomToStorage(int result, int retryId, boolean handledByCarrierApp,
-            long mMessageId, int pduLength) {
+            long mMessageId, int pduLength, int httpStatusCode) {
 
         long identity = Binder.clearCallingIdentity();
         try {
             if (mIsIncomingMms) {
-                onIncomingMms(result, retryId, handledByCarrierApp, pduLength);
+                onIncomingMms(result, retryId, handledByCarrierApp, pduLength, httpStatusCode);
             } else {
-                onOutgoingMms(result, retryId, handledByCarrierApp, pduLength);
+                onOutgoingMms(result, retryId, handledByCarrierApp, pduLength, httpStatusCode);
             }
             if (isInSatelliteModeForCarrierRoaming(mSubId)) {
                 CarrierRoamingSatelliteSessionStats carrierRoamingSatelliteSessionStats =
@@ -110,7 +111,7 @@ public class MmsStats {
 
     /** Creates a new atom when MMS is received. */
     private void onIncomingMms(int result, int retryId, boolean handledByCarrierApp,
-            int pduLength) {
+            int pduLength, int httpStatusCode) {
         IncomingMms incomingMms = IncomingMms.newBuilder()
                 .setRat(getDataNetworkType())
                 .setResult(getIncomingMmsResult(result))
@@ -127,13 +128,15 @@ public class MmsStats {
                 .setIsNtn(isInSatelliteModeForCarrierRoaming(mSubId))
                 .setIsNbIotNtn(isNbIotNtn(mSubId))
                 .setPduLength(pduLength)
+                .setPlmn(getPlmnValue(mSubId))
+                .setHttpStatusCode(httpStatusCode)
                 .build();
         mPersistMmsAtomsStorage.addIncomingMms(incomingMms);
     }
 
     /** Creates a new atom when MMS is sent. */
     private void onOutgoingMms(int result, int retryId, boolean handledByCarrierApp,
-            int pduLength) {
+            int pduLength, int httpStatusCode) {
         OutgoingMms outgoingMms = OutgoingMms.newBuilder()
                 .setRat(getDataNetworkType())
                 .setResult(getOutgoingMmsResult(result))
@@ -153,6 +156,8 @@ public class MmsStats {
                 .setPduLength(pduLength)
                 .setCallingPackageName(getSanitizedCallingPackageName())
                 .setAppUid(mAppUid)
+                .setPlmn(getPlmnValue(mSubId))
+                .setHttpStatusCode(httpStatusCode)
                 .build();
         mPersistMmsAtomsStorage.addOutgoingMms(outgoingMms);
     }
@@ -270,6 +275,23 @@ public class MmsStats {
         }
 
         return satelliteController.isInCarrierRoamingNbIotNtn(phone);
+    }
+
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    protected String getPlmnValue(int subId) {
+        Phone phone = PhoneFactory.getPhone(SubscriptionManager.getPhoneId(subId));
+        if (phone == null) {
+            Log.e(TAG, "getPlmnValue(): phone is null");
+            return SatelliteConstants.DEFAULT_PLMN;
+        }
+
+        SatelliteController satelliteController = SatelliteController.getInstance();
+        if (satelliteController == null) {
+            Log.e(TAG, "getPlmnValue(): satelliteController is null");
+            return SatelliteConstants.DEFAULT_PLMN;
+        }
+
+        return satelliteController.getSatellitePlmnForMetrics(phone);
     }
 
     /**

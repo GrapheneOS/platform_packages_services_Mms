@@ -17,6 +17,7 @@
 package com.android.mms.service;
 
 import static android.telephony.SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER;
+import static android.service.messaging.AlternativeMessageTransportService.UPGRADE_STATUS_ACCEPTED;
 
 import static com.google.android.mms.pdu.PduHeaders.MESSAGE_TYPE;
 import static com.google.android.mms.pdu.PduHeaders.MESSAGE_TYPE_SEND_REQ;
@@ -44,6 +45,7 @@ import android.provider.Settings;
 import android.provider.Telephony;
 import android.service.carrier.CarrierMessagingService;
 import android.telephony.AnomalyReporter;
+import android.telephony.MessageUpgradeController;
 import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
@@ -54,6 +56,7 @@ import android.util.EventLog;
 import android.util.SparseArray;
 
 import com.android.internal.telephony.IMms;
+import com.android.internal.telephony.SmsApplication;
 import com.android.internal.telephony.flags.Flags;
 import com.android.mms.service.metrics.MmsMetricsCollector;
 import com.android.mms.service.metrics.MmsStats;
@@ -62,6 +65,7 @@ import com.google.android.mms.MmsException;
 import com.google.android.mms.pdu.DeliveryInd;
 import com.google.android.mms.pdu.GenericPdu;
 import com.google.android.mms.pdu.NotificationInd;
+import com.google.android.mms.pdu.PduComposer;
 import com.google.android.mms.pdu.PduParser;
 import com.google.android.mms.pdu.PduPersister;
 import com.google.android.mms.pdu.ReadOrigInd;
@@ -219,6 +223,49 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
             LogUtil.d("sendMessage " + formatCrossStackMessageId(messageId));
             enforceSystemUid();
 
+            // Check if the message can be promoted by the default SMS app.
+            // TODO(b/475776188): Add unit tests for mms upgrade via AMTS.
+            if (Flags.messagePromotion()) {
+                Context context = MmsService.this.getApplicationContext();
+                if (MessageUpgradeController.isMessageUpgradeSupportedForPackage(
+                        context, callingUser, callingPkg, /*shouldLog=*/true)) {
+                    Uri messageUri = persistPendingMmsIfRequired(
+                            contentUri, callingUser, callingPkg);
+                    LogUtil.d("sendMessage messageUri:" + messageUri);
+                    if (messageUri != null) {
+                        LogUtil.d("Upgrading MMS via default SMS app.");
+                        MessageUpgradeController.upgradeMessage(
+                                context, callingUser, messageUri,
+                                Collections.singletonList(sentIntent),
+                                Collections.emptyList(),
+                                Runnable::run, (status) -> {
+                                    if (status != UPGRADE_STATUS_ACCEPTED) {
+                                        // Fallback to standard SMS. Passing messageUri here will
+                                        // ensure that we update the existing entry in the db
+                                        // instead of creating a new one
+                                        sendMessageWithoutUpgrade(subId, callingUser, callingPkg,
+                                                messageUri, locationUrl,  configOverrides,
+                                                sentIntent, messageId, attributionTag);
+                                    } else {
+                                        LogUtil.d("Default SMS app has accepted the message upgrade"
+                                                + " request.");
+                                    }
+                                });
+                        return;
+                    } else {
+                        LogUtil.d("Couldn't persist MMS into telephony, sending without upgrade");
+                    }
+                }
+            }
+
+            sendMessageWithoutUpgrade(subId, callingUser, callingPkg, contentUri, locationUrl,
+                    configOverrides, sentIntent, messageId, attributionTag);
+        }
+
+        private void sendMessageWithoutUpgrade(
+                int subId, int callingUser, String callingPkg, Uri contentUri, String locationUrl,
+                Bundle configOverrides, final PendingIntent sentIntent, long messageId,
+                String attributionTag) {
             MmsStats mmsStats = new MmsStats(MmsService.this,
                     mMmsMetricsCollector.getAtomsStorage(), subId, getTelephonyManager(subId),
                     callingPkg, false, callingUser);
@@ -285,7 +332,14 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                 // ENABLE_MMS_DATA_REQUEST_REASON_OUTGOING_MMS is set for only SendReq case, since
                 // AcknowledgeInd and NotifyRespInd are parts of downloading sequence.
                 // TODO: Should consider ReadRecInd(Read Report)?
-                sendSettingsIntentForFailedMms(!isRawPduSendReq(contentUri, callingUser), subId);
+                if (Flags.messagePromotion()) {
+                    boolean isSendReq = isInternalMmsUri(contentUri)
+                            || isRawPduSendReq(contentUri, callingUser);
+                    sendSettingsIntentForFailedMms(!isSendReq, subId);
+                } else {
+                    sendSettingsIntentForFailedMms(
+                            !isRawPduSendReq(contentUri, callingUser), subId);
+                }
 
                 int resultCode = Flags.mmsDisabledError() ? SmsManager.MMS_ERROR_DATA_DISABLED
                         : SmsManager.MMS_ERROR_NO_DATA_NETWORK;
@@ -978,9 +1032,35 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
     }
 
     private Uri addMmsDraft(Uri contentUri, int callingUser, String creator) {
+        return persistMms(contentUri, Telephony.Mms.Draft.CONTENT_URI, callingUser, creator);
+    }
+
+    private Uri persistPendingMmsIfRequired(Uri contentUri, int callingUser, String creator) {
+        // We should skip persisting Bluetooth messages if they are already stored in the telephony
+        // db to avoid duplicate entries. Even though the Bluetooth has already stored the message
+        // in the db, they send us a file provider uri which is a proxy to the internally stored
+        // message.
+        Context context = MmsService.this.getApplicationContext();
+        UserHandle userHandle = UserHandle.of(callingUser);
+        if (!SmsApplication.shouldWriteMessageForPackageAsUser(creator, context, userHandle)) {
+            long msgId = -1;
+            try {
+                msgId = ContentUris.parseId(contentUri);
+            } catch (NumberFormatException e) {
+                // the uri ends with "inbox" or something else like that
+            }
+            if (msgId != -1) {
+                LogUtil.v("persistPendingMmsIfRequired: skip persisting the existing message");
+                return ContentUris.withAppendedId(Telephony.Mms.Draft.CONTENT_URI, msgId);
+            }
+        }
+        return persistMms(contentUri, Telephony.Mms.Outbox.CONTENT_URI, callingUser, creator);
+    }
+
+    private Uri persistMms(Uri contentUri, Uri insertUri, int callingUser, String creator) {
         byte[] pduData = readPduFromContentUri(contentUri, MAX_MMS_FILE_SIZE, callingUser);
         if (pduData == null || pduData.length < 1) {
-            LogUtil.e("addMmsDraft: empty PDU");
+            LogUtil.e("persistMms: empty PDU");
             return null;
         }
         // Clear the calling identity and query the database using the phone user id
@@ -990,22 +1070,22 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
         try {
             final GenericPdu pdu = parsePduForAnyCarrier(pduData);
             if (pdu == null) {
-                LogUtil.e("addMmsDraft: can't parse input PDU");
+                LogUtil.e("persistMms: can't parse input PDU");
                 return null;
             }
             if (!(pdu instanceof SendReq)) {
-                LogUtil.e("addMmsDraft; invalid MMS type: " + pdu.getClass().getCanonicalName());
+                LogUtil.e("persistMms; invalid MMS type: " + pdu.getClass().getCanonicalName());
                 return null;
             }
             final PduPersister persister = PduPersister.getPduPersister(this);
             final Uri uri = persister.persist(
                     pdu,
-                    Telephony.Mms.Draft.CONTENT_URI,
+                    insertUri,
                     true/*createThreadId*/,
                     true/*groupMmsEnabled*/,
                     null/*preOpenedFiles*/);
             if (uri == null) {
-                LogUtil.e("addMmsDraft: failed to persist message");
+                LogUtil.e("persistMms: failed to persist message");
                 return null;
             }
             final ContentValues values = new ContentValues(3);
@@ -1016,13 +1096,13 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
             }
             if (SqliteWrapper.update(this, getContentResolver(), uri, values,
                     null/*where*/, null/*selectionArg*/) != 1) {
-                LogUtil.e("addMmsDraft: failed to update message");
+                LogUtil.e("persistMms: failed to update message");
             }
             return uri;
         } catch (RuntimeException e) {
-            LogUtil.e("addMmsDraft: failed to parse input PDU", e);
+            LogUtil.e("persistMms: failed to parse input PDU", e);
         } catch (MmsException e) {
-            LogUtil.e("addMmsDraft: failed to persist message", e);
+            LogUtil.e("persistMms: failed to persist message", e);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -1104,10 +1184,41 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
         }
         Callable<Integer> copyPduToArray = new Callable<Integer>() {
             public Integer call() {
+                // When the message promotion flag is enabled, mms content is already copied in the
+                // telephony db.
+                if (Flags.messagePromotion()) {
+                    // TODO(b/496588261): Currently we're only copying the mms content into the
+                    // telephony db if the flag is enabled and the default SMS app supports message
+                    // promotion. But we should always copy the mms content if the message
+                    // promotion feature is enabled to avoid handling both the internal and
+                    // external URIs.
+                    if (isInternalMmsUri(contentUri)) {
+                        try {
+                            PduPersister persister = PduPersister.getPduPersister(MmsService.this);
+                            GenericPdu pdu = persister.load(contentUri);
+                            if (pdu != null) {
+                                byte[] serializedPdu = new PduComposer(MmsService.this, pdu).make();
+                                if (serializedPdu != null && serializedPdu.length > 0) {
+                                    int bytesRead = Math.min(serializedPdu.length, pduData.length);
+                                    System.arraycopy(serializedPdu, 0, pduData, 0, bytesRead);
+                                    return bytesRead;
+                                }
+                            }
+                        } catch (Exception e) {
+                            LogUtil.e("Failed to load pdu from database URI", e);
+                        }
+                        return 0;
+                    }
+                }
+
                 ParcelFileDescriptor.AutoCloseInputStream inStream = null;
                 try {
                     ContentResolver cr = MmsService.this.getContentResolver();
                     ParcelFileDescriptor pduFd = cr.openFileDescriptor(contentUri, "r");
+                    if (pduFd == null) {
+                        LogUtil.e("Failed to open file descriptor for " + contentUri);
+                        return 0;
+                    }
                     inStream = new ParcelFileDescriptor.AutoCloseInputStream(pduFd);
                     int bytesRead = inStream.read(pduData, 0, pduData.length);
                     if (bytesRead <= 0) {
@@ -1163,6 +1274,10 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                 try {
                     ContentResolver cr = MmsService.this.getContentResolver();
                     ParcelFileDescriptor pduFd = cr.openFileDescriptor(contentUri, "w");
+                    if (pduFd == null) {
+                        LogUtil.e("Failed to open file descriptor for " + contentUri);
+                        return Boolean.FALSE;
+                    }
                     outStream = new ParcelFileDescriptor.AutoCloseOutputStream(pduFd);
                     outStream.write(pdu);
                     return Boolean.TRUE;
@@ -1194,5 +1309,15 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
 
     static String formatCrossStackMessageId(long id) {
         return "{x-message-id:" + id + "}";
+    }
+
+    /**
+     * Checks if the given URI points to the internal MMS database.
+     *
+     * @param uri The URI to check.
+     * @return True if the URI authority is "mms", indicating a database record.
+     */
+    private boolean isInternalMmsUri(Uri uri) {
+        return uri != null && "mms".equals(uri.getAuthority());
     }
 }

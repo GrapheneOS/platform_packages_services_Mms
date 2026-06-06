@@ -18,6 +18,7 @@ package com.android.mms.service;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +39,7 @@ import android.text.TextUtils;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.SmsApplication;
 import com.android.internal.telephony.SmsNumberUtils;
+import com.android.internal.telephony.flags.Flags;
 import com.android.mms.service.exception.MmsHttpException;
 import com.android.mms.service.metrics.MmsStats;
 
@@ -222,9 +224,18 @@ public class SendRequest extends MmsRequest {
                 return null;
             }
             final PduPersister persister = PduPersister.getPduPersister(context);
+            Uri insertUri = Telephony.Mms.Sent.CONTENT_URI;
+            // Ensure that message is updated if the uri points to an existing message in the
+            // telephpny db
+            if (Flags.messagePromotion() && "mms".equalsIgnoreCase(mPduUri.getAuthority())) {
+                long msgId = ContentUris.parseId(mPduUri);
+                if (msgId != -1) {
+                    insertUri = ContentUris.withAppendedId(insertUri, msgId);
+                }
+            }
             final Uri messageUri = persister.persist(
                     pdu,
-                    Telephony.Mms.Sent.CONTENT_URI,
+                    insertUri,
                     true/*createThreadId*/,
                     true/*groupMmsEnabled*/,
                     null/*preOpenedFiles*/);
@@ -266,6 +277,11 @@ public class SendRequest extends MmsRequest {
                 values.put(Telephony.Mms.CREATOR, mCreator);
             }
             values.put(Telephony.Mms.SUBSCRIPTION_ID, mSubId);
+            if (Flags.messagePromotion() && Flags.secureAccessToRestrictedRcsMessages()) {
+                // The message was attempted to be sent via MMS, thus not promoted, and should be
+                // unrestricted.
+                values.put(Telephony.ReadRestriction.RESTRICTED, false);
+            }
             if (SqliteWrapper.update(context, context.getContentResolver(), messageUri, values,
                     null/*where*/, null/*selectionArg*/) != 1) {
                 LogUtil.e(requestId, "persistIfRequired: failed to update message. "

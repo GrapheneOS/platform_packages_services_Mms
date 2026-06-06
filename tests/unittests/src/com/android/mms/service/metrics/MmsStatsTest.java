@@ -41,7 +41,7 @@ import android.telephony.SmsManager;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 
-import com.android.internal.telephony.flags.Flags;
+import com.android.internal.telephony.satellite.SatelliteConstants;
 import com.android.mms.IncomingMms;
 import com.android.mms.OutgoingMms;
 
@@ -90,7 +90,8 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
-        mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK, 0, false, 0, 10);
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
+        mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK, 0, false, 0, 10, 0);
 
         ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
         verify(mPersistMmsAtomsStorage).addIncomingMms(incomingMmsCaptor.capture());
@@ -110,6 +111,8 @@ public class MmsStatsTest {
         assertThat(incomingMms.getIsNtn()).isEqualTo(false);
         assertThat(incomingMms.getIsNbIotNtn()).isEqualTo(false);
         assertThat(incomingMms.getPduLength()).isEqualTo(10);
+        assertThat(incomingMms.getPlmn()).isEqualTo("");
+        assertThat(incomingMms.getHttpStatusCode()).isEqualTo(0);
         verifyNoMoreInteractions(mPersistMmsAtomsStorage);
     }
 
@@ -123,7 +126,8 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
-        mSpyMmsStats.addAtomToStorage(result, retryId, handledByCarrierApp, mMessageId, pduLength);
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
+        mSpyMmsStats.addAtomToStorage(result, retryId, handledByCarrierApp, mMessageId, pduLength, 0);
 
         ArgumentCaptor<OutgoingMms> outgoingMmsCaptor = ArgumentCaptor.forClass(OutgoingMms.class);
         verify(mPersistMmsAtomsStorage).addOutgoingMms(outgoingMmsCaptor.capture());
@@ -152,6 +156,8 @@ public class MmsStatsTest {
         assertThat(outgoingMms.getPduLength()).isEqualTo(10);
         assertTrue(outgoingMms.getCallingPackageName().isEmpty());
         assertThat(outgoingMms.getAppUid()).isEqualTo(10000);
+        assertThat(outgoingMms.getPlmn()).isEqualTo("");
+        assertThat(outgoingMms.getHttpStatusCode()).isEqualTo(0);
     }
 
     @Test
@@ -175,6 +181,8 @@ public class MmsStatsTest {
         assertThat(outgoingMms.getPduLength()).isEqualTo(0);
         assertTrue(outgoingMms.getCallingPackageName().isEmpty());
         assertThat(outgoingMms.getAppUid()).isEqualTo(10000);
+        assertThat(outgoingMms.getPlmn()).isEqualTo("");
+        assertThat(outgoingMms.getHttpStatusCode()).isEqualTo(0);
     }
 
     @Test
@@ -200,13 +208,12 @@ public class MmsStatsTest {
         assertThat(outgoingMms.getPduLength()).isEqualTo(10);
         assertTrue(outgoingMms.getCallingPackageName().isEmpty());
         assertThat(outgoingMms.getAppUid()).isEqualTo(10000);
+        assertThat(outgoingMms.getPlmn()).isEqualTo("");
+        assertThat(outgoingMms.getHttpStatusCode()).isEqualTo(0);
     }
 
     @Test
     public void addAtomToStorage_outgoingMms_handledByCarrierApp_FailedWithReason() {
-        if (!Flags.temporaryFailuresInCarrierMessagingService()) {
-            return;
-        }
         OutgoingMms outgoingMms =
                 addAtomToStorage_outgoingMms(SmsManager.MMS_ERROR_NO_DATA_NETWORK, 0, true, 0, 0);
         assertThat(outgoingMms.getRat()).isEqualTo(TelephonyManager.NETWORK_TYPE_UNKNOWN);
@@ -228,6 +235,8 @@ public class MmsStatsTest {
         assertThat(outgoingMms.getPduLength()).isEqualTo(0);
         assertTrue(outgoingMms.getCallingPackageName().isEmpty());
         assertThat(outgoingMms.getAppUid()).isEqualTo(10000);
+        assertThat(outgoingMms.getPlmn()).isEqualTo("");
+        assertThat(outgoingMms.getHttpStatusCode()).isEqualTo(0);
     }
 
     @Test
@@ -239,6 +248,7 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
@@ -259,6 +269,7 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         // getSubscriptionUserHandle should not be called if subID is inactive.
@@ -277,6 +288,7 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
@@ -304,6 +316,7 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(false).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
@@ -319,6 +332,7 @@ public class MmsStatsTest {
         mSpyMmsStats = Mockito.spy(mmsStats);
         doReturn(true).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
@@ -337,6 +351,31 @@ public class MmsStatsTest {
     }
 
     @Test
+    public void testSatellitePlmn() {
+        MmsStats mmsStats = new MmsStats(mContext, mPersistMmsAtomsStorage, 1,
+                mTelephonyManager, null, true, 10000);
+        mSpyMmsStats = Mockito.spy(mmsStats);
+        doReturn(true).when(mSpyMmsStats).isNbIotNtn(anyInt());
+        doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
+        mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
+
+        ArgumentCaptor<IncomingMms> incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
+        verify(mPersistMmsAtomsStorage).addIncomingMms(incomingMmsCaptor.capture());
+        IncomingMms incomingMms = incomingMmsCaptor.getValue();
+        assertThat(incomingMms.getPlmn()).isEqualTo("");
+
+        reset(mPersistMmsAtomsStorage);
+        doReturn(SatelliteConstants.DEFAULT_PLMN).when(mSpyMmsStats).getPlmnValue(anyInt());
+        mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
+
+        incomingMmsCaptor = ArgumentCaptor.forClass(IncomingMms.class);
+        verify(mPersistMmsAtomsStorage).addIncomingMms(incomingMmsCaptor.capture());
+        incomingMms = incomingMmsCaptor.getValue();
+        assertThat(incomingMms.getPlmn()).isEqualTo(SatelliteConstants.DEFAULT_PLMN);
+    }
+
+    @Test
     public void setTestCallingPackageName() {
         ServiceState serviceState = mock(ServiceState.class);
         doReturn(serviceState).when(mTelephonyManager).getServiceState();
@@ -346,6 +385,7 @@ public class MmsStatsTest {
         doReturn(true).when(mSpyMmsStats).isNbIotNtn(anyInt());
         doReturn(true).when(mSpyMmsStats).isDefaultMmsApp();
         doReturn(false).when(mSpyMmsStats).isInSatelliteModeForCarrierRoaming(anyInt());
+        doReturn("").when(mSpyMmsStats).getPlmnValue(anyInt());
         mSpyMmsStats.addAtomToStorage(Activity.RESULT_OK);
 
         ArgumentCaptor<OutgoingMms> outgoingMmsCaptor = ArgumentCaptor.forClass(OutgoingMms.class);
