@@ -19,19 +19,12 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-genrule {
-    name: "statslog-mms-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module mms"
-        + " --javaPackage com.android.mms --javaClass MmsStatsLog",
-    out: ["com/android/mms/MmsStatsLog.java"],
-}
-
-java_library {
+java_stats_log_library {
     name: "mms-statsd",
-    srcs: [
-        ":statslog-mms-java-gen",
-    ],
+    module_name: "mms",
+    package_name: "com.android.mms",
+    class_name: "MmsStatsLog",
+    sdk_version: "system_current",
 }
 
 android_app {
