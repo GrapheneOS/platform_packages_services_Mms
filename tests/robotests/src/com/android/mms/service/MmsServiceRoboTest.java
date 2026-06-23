@@ -213,7 +213,8 @@ public final class MmsServiceRoboTest {
                 voicemailUri,
                 /* maxSize= */ 1000,
                 UserHandle.myUserId(),
-                "unauthorized.package");
+                "unauthorized.package",
+                /* isInternallyMintedUri= */ false);
 
         assertThat(result).isNull();
     }
@@ -246,7 +247,8 @@ public final class MmsServiceRoboTest {
                 voicemailUri,
                 /* maxSize= */ 1000,
                 UserHandle.myUserId(),
-                "global.package");
+                "global.package",
+                /* isInternallyMintedUri= */ false);
 
         assertThat(result).isEqualTo(expectedPdu);
     }
@@ -278,7 +280,8 @@ public final class MmsServiceRoboTest {
                 voicemailUri,
                 /* maxSize= */ 1000,
                 UserHandle.myUserId(),
-                "owner.package");
+                "owner.package",
+                /* isInternallyMintedUri= */ false);
 
         assertThat(result).isEqualTo(expectedPdu);
     }

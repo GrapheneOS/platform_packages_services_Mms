@@ -115,7 +115,7 @@ public class MmsRequestRoboTest {
         SendRequest request = new SendRequest(mMmsService, mSubId, Uri.parse(sFakeUri),
                 sFakeLocationUri, /* sentIntent= */ null, /* callingUser= */ CALLING_USER,
                 /* callingPkg= */ null, mCarrierConfigValues, /* context= */ mMmsService,
-                sFakeMessageId, mMmsStats, mTelephonyManager);
+                sFakeMessageId, mMmsStats, mTelephonyManager, /* isInternallyMintedUri= */ false);
         request.mPduData = new byte[sMaxPduSize + 100];
 
         boolean okToSend = request.canTransferPayloadOnCurrentNetwork();
@@ -134,7 +134,7 @@ public class MmsRequestRoboTest {
         SendRequest request = new SendRequest(mMmsService, mSubId, Uri.parse(sFakeUri),
                 sFakeLocationUri, /* sentIntent= */ null, /* callingUser= */ CALLING_USER,
                 /* callingPkg= */ null, mCarrierConfigValues, /* context= */ mMmsService,
-                sFakeMessageId, mMmsStats, mTelephonyManager);
+                sFakeMessageId, mMmsStats, mTelephonyManager, /* isInternallyMintedUri= */ false);
         request.mPduData = new byte[sMaxPduSize - 1];
 
         boolean okToSend = request.canTransferPayloadOnCurrentNetwork();
@@ -153,7 +153,7 @@ public class MmsRequestRoboTest {
         SendRequest request = new SendRequest(mMmsService, mSubId, Uri.parse(sFakeUri),
                 sFakeLocationUri, /* sentIntent= */ null, /* callingUser= */ CALLING_USER,
                 /* callingPkg= */ null, mCarrierConfigValues, /* context= */ mMmsService,
-                sFakeMessageId, mMmsStats, mTelephonyManager);
+                sFakeMessageId, mMmsStats, mTelephonyManager, /* isInternallyMintedUri= */ false);
         request.mPduData = new byte[sMaxPduSize + 1];
 
         boolean okToSend = request.canTransferPayloadOnCurrentNetwork();
@@ -212,7 +212,7 @@ public class MmsRequestRoboTest {
         SendRequest request = new SendRequest(mMmsService, mSubId, caseVariantUri,
                 sFakeLocationUri, /* sentIntent= */ null, /* callingUser= */ CALLING_USER,
                 /* callingPkg= */ "com.android.mms.service", mCarrierConfigValues, /* context= */ mContext,
-                sFakeMessageId, mMmsStats, mTelephonyManager);
+                sFakeMessageId, mMmsStats, mTelephonyManager, /* isInternallyMintedUri= */ false);
         request.mPduData = pduData;
 
         // Stub mockPersister.persist to return a dummy URI

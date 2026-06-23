@@ -59,6 +59,9 @@ import com.google.android.mms.util.SqliteWrapper;
  */
 public class SendRequest extends MmsRequest {
     private final Uri mPduUri;
+    // True if the PDU content URI was internally created by the MMS service itself
+    // for message promotion (meaning the caller did not supply it and we can trust it).
+    private final boolean mIsInternallyMintedUri;
     @VisibleForTesting
     public byte[] mPduData;
     private final String mLocationUrl;
@@ -68,10 +71,11 @@ public class SendRequest extends MmsRequest {
     public SendRequest(RequestManager manager, int subId, Uri contentUri, String locationUrl,
             PendingIntent sentIntent, int callingUser, String creator,
             Bundle configOverrides, Context context, long messageId, MmsStats mmsStats,
-            TelephonyManager telephonyManager) {
+            TelephonyManager telephonyManager, boolean isInternallyMintedUri) {
         super(manager, subId, creator, configOverrides, context, messageId, mmsStats,
                 telephonyManager);
         mPduUri = contentUri;
+        mIsInternallyMintedUri = isInternallyMintedUri;
         mPduData = null;
         mLocationUrl = locationUrl;
         mSentIntent = sentIntent;
@@ -226,11 +230,20 @@ public class SendRequest extends MmsRequest {
             final PduPersister persister = PduPersister.getPduPersister(context);
             Uri insertUri = Telephony.Mms.Sent.CONTENT_URI;
             // Ensure that message is updated if the uri points to an existing message in the
-            // telephony db
-            if (Flags.messagePromotion() &&
-                    mPduUri != null &&
-                    "mms".equals(mPduUri.getAuthority())) {
-                long msgId = ContentUris.parseId(mPduUri);
+            // telephony db. Message promotion (updating an existing draft record rather than
+            // inserting a new record) is only performed for internally minted URIs. If the URI is
+            // not internally minted, it represents a new message request from an external app
+            // and must be inserted as a new entry. Restricting this to internally minted URIs
+            // also prevents malicious apps from passing external URIs to overwrite existing
+            // database records.
+            if (Flags.messagePromotion() && mPduUri != null && mIsInternallyMintedUri) {
+                long msgId = -1;
+                try {
+                    msgId = ContentUris.parseId(mPduUri);
+                } catch (NumberFormatException e) {
+                    LogUtil.e(requestId, "persistIfRequired: failed to parse message ID from URI: "
+                            + mPduUri, e);
+                }
                 if (msgId != -1) {
                     insertUri = ContentUris.withAppendedId(insertUri, msgId);
                 }
@@ -389,7 +402,8 @@ public class SendRequest extends MmsRequest {
             return true;
         }
         final int bytesTobeRead = mMmsConfig.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE);
-        mPduData = mRequestManager.readPduFromContentUri(mPduUri, bytesTobeRead, mCallingUser, mCreator);
+        mPduData = mRequestManager.readPduFromContentUri(
+                mPduUri, bytesTobeRead, mCallingUser, mCreator, mIsInternallyMintedUri);
         return (mPduData != null);
     }
 
