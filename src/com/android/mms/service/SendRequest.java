@@ -213,7 +213,7 @@ public class SendRequest extends MmsRequest {
             Uri insertUri = Telephony.Mms.Sent.CONTENT_URI;
             // Ensure that message is updated if the uri points to an existing message in the
             // telephpny db
-            if (Flags.messagePromotion() && "mms".equalsIgnoreCase(mPduUri.getAuthority())) {
+            if (Flags.messagePromotion() && "mms".equals(mPduUri.getAuthority())) {
                 long msgId = ContentUris.parseId(mPduUri);
                 if (msgId != -1) {
                     insertUri = ContentUris.withAppendedId(insertUri, msgId);
