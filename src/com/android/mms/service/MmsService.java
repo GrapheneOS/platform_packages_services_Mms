@@ -248,9 +248,9 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                                         // Fallback to standard SMS. Passing messageUri here will
                                         // ensure that we update the existing entry in the db
                                         // instead of creating a new one
-                                        sendMessageWithoutUpgrade(subId, callingUser, callingPkg,
-                                                messageUri, locationUrl,  configOverrides,
-                                                sentIntent, messageId, attributionTag);
+                                         sendMessageWithoutUpgrade(subId, callingUser, callingPkg,
+                                                 messageUri, locationUrl,  configOverrides,
+                                                 sentIntent, messageId, attributionTag, true);
                                     } else {
                                         LogUtil.d("Default SMS app has accepted the message upgrade"
                                                 + " request.");
@@ -264,13 +264,13 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
             }
 
             sendMessageWithoutUpgrade(subId, callingUser, callingPkg, contentUri, locationUrl,
-                    configOverrides, sentIntent, messageId, attributionTag);
+                    configOverrides, sentIntent, messageId, attributionTag, false);
         }
 
         private void sendMessageWithoutUpgrade(
                 int subId, int callingUser, String callingPkg, Uri contentUri, String locationUrl,
                 Bundle configOverrides, final PendingIntent sentIntent, long messageId,
-                String attributionTag) {
+                String attributionTag, boolean isInternallyMintedUri) {
             MmsStats mmsStats = new MmsStats(MmsService.this,
                     mMmsMetricsCollector.getAtomsStorage(), subId, getTelephonyManager(subId),
                     callingPkg, false, callingUser);
@@ -316,7 +316,8 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
 
             final SendRequest request = new SendRequest(MmsService.this, subId, contentUri,
                     locationUrl, sentIntent, callingUser, callingPkg, mmsConfig,
-                    MmsService.this, messageId, mmsStats, getTelephonyManager(subId));
+                    MmsService.this, messageId, mmsStats, getTelephonyManager(subId),
+                    isInternallyMintedUri);
 
             final String carrierMessagingServicePackage =
                     getCarrierMessagingServicePackageIfExists(subId);
@@ -338,7 +339,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                 // AcknowledgeInd and NotifyRespInd are parts of downloading sequence.
                 // TODO: Should consider ReadRecInd(Read Report)?
                 if (Flags.messagePromotion()) {
-                    boolean isSendReq = isInternalMmsUri(contentUri)
+                    boolean isSendReq = isInternallyMintedUri
                             || isRawPduSendReq(contentUri, callingUser, callingPkg);
                     sendSettingsIntentForFailedMms(!isSendReq, subId);
                 } else {
@@ -652,7 +653,8 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
             // MMS-filed-name and 2nd byte is MMS-value for X-Mms-Message-Type field.
             // See OMA-TS-MMS_ENC-V1_3-20110913-A, 7. Binary Encoding of ProtocolData Units
             byte[] pduData = new byte[2];
-            int bytesRead = readPduBytesFromContentUri(contentUri, pduData, callingUser, callingPkg);
+            int bytesRead = readPduBytesFromContentUri(contentUri, pduData, callingUser, callingPkg,
+                    /* isInternallyMintedUri= */ false);
 
             // Return true for MESSAGE_TYPE_SEND_REQ only. Otherwise false even wrong PDU case.
             if (bytesRead == 2
@@ -863,7 +865,8 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
 
     private Uri importMms(Uri contentUri, String messageId, long timestampSecs,
             boolean seen, boolean read, int callingUser, String creator) {
-        byte[] pduData = readPduFromContentUri(contentUri, MAX_MMS_FILE_SIZE, callingUser, creator);
+        byte[] pduData = readPduFromContentUri(contentUri, MAX_MMS_FILE_SIZE, callingUser, creator,
+                /* isInternallyMintedUri= */ false);
         if (pduData == null || pduData.length < 1) {
             LogUtil.e("importMessage: empty PDU");
             return null;
@@ -1067,7 +1070,8 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
     }
 
     private Uri persistMms(Uri contentUri, Uri insertUri, int callingUser, String creator) {
-        byte[] pduData = readPduFromContentUri(contentUri, MAX_MMS_FILE_SIZE, callingUser, creator);
+        byte[] pduData = readPduFromContentUri(contentUri, MAX_MMS_FILE_SIZE, callingUser, creator,
+                /* isInternallyMintedUri= */ false);
         if (pduData == null || pduData.length < 1) {
             LogUtil.e("persistMms: empty PDU");
             return null;
@@ -1155,13 +1159,17 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
      *
      * @param contentUri content provider uri from which to read.
      * @param maxSize    maximum number of bytes to read.
+     * @param callingUser user id of the calling app.
+     * @param callingPkg  package name of the calling app.
+     * @param isInternallyMintedUri whether the URI was created by the MMS service itself.
      * @return pdu bytes if succeeded else null.
      */
     public byte[] readPduFromContentUri(final Uri contentUri, final int maxSize,
-            int callingUser, String callingPkg) {
+            int callingUser, String callingPkg, boolean isInternallyMintedUri) {
         // Request one extra byte to make sure file not bigger than maxSize
         byte[] pduData = new byte[maxSize + 1];
-        int bytesRead = readPduBytesFromContentUri(contentUri, pduData, callingUser, callingPkg);
+        int bytesRead = readPduBytesFromContentUri(
+                contentUri, pduData, callingUser, callingPkg, isInternallyMintedUri);
         if (bytesRead <= 0) {
             return null;
         }
@@ -1177,12 +1185,33 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
      *
      * @param contentUri content provider uri from which to read.
      * @param pduData    the buffer into which the data is read.
+     * @param callingUser user id of the calling app.
+     * @param callingPkg  package name of the calling app.
+     * @param isInternallyMintedUri whether the URI was created by the MMS service itself.
      * @return the total number of bytes read into the pduData.
      */
     public int readPduBytesFromContentUri(final Uri contentUri, byte[] pduData,
-            int callingUser, String callingPkg) {
-        if (!isValidContentUri(contentUri, callingPkg, callingUser, false /* isWrite */)) {
+            int callingUser, String callingPkg, boolean isInternallyMintedUri) {
+        if (contentUri == null) {
+            LogUtil.e("Uri is null");
             return 0;
+        }
+        // If the URI was internally created by the MMS service itself, we bypass package-level
+        // permission verification (since the calling app does not own it yet and would fail).
+        // However, we still perform cross-user validation to prevent profile leaks.
+        // For external URIs, we must validate the calling package permissions.
+        if (!isInternallyMintedUri) {
+            if (!isValidContentUri(contentUri, callingPkg, callingUser, false /* isWrite */)) {
+                return 0;
+            }
+        } else {
+            int contentUriUserID = ContentProvider.getUserIdFromUri(
+                    contentUri, UserHandle.myUserId());
+            if (callingUser != contentUriUserID) {
+                LogUtil.e("Uri belongs to a different user. contentUriUserId is: "
+                        + contentUriUserID + " and calling User ID is:" + callingUser);
+                return 0;
+            }
         }
         Callable<Integer> copyPduToArray = new Callable<Integer>() {
             public Integer call() {
@@ -1194,7 +1223,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                     // promotion. But we should always copy the mms content if the message
                     // promotion feature is enabled to avoid handling both the internal and
                     // external URIs.
-                    if (isInternalMmsUri(contentUri)) {
+                    if (isInternallyMintedUri) {
                         try {
                             PduPersister persister = PduPersister.getPduPersister(MmsService.this);
                             GenericPdu pdu = persister.load(contentUri);

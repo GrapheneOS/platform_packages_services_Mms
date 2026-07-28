@@ -86,10 +86,11 @@ public abstract class MmsRequest {
          * @param maxSize maximum number of bytes to read
          * @param callingUser user id of the calling app
          * @param callingPkg package name of the calling app
+         * @param isInternallyMintedUri whether the URI was created by the MMS service itself
          * @return read pdu (else null in case of error or too big)
          */
         public byte[] readPduFromContentUri(final Uri contentUri, final int maxSize,
-                int callingUser, String callingPkg);
+                int callingUser, String callingPkg, boolean isInternallyMintedUri);
 
         /**
          * Write pdu to supplied content uri
