@@ -292,7 +292,7 @@ public class SendRequest extends MmsRequest {
                 values.put(Telephony.Mms.CREATOR, mCreator);
             }
             values.put(Telephony.Mms.SUBSCRIPTION_ID, mSubId);
-            if (Flags.messagePromotion() && Flags.secureAccessToRestrictedRcsMessages()) {
+            if (Flags.messagePromotion()) {
                 // The message was attempted to be sent via MMS, thus not promoted, and should be
                 // unrestricted.
                 values.put(Telephony.ReadRestriction.RESTRICTED, false);
