@@ -1387,7 +1387,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
 
             // 4. Check if the provider is owned by the caller or if the caller has global permissions.
             // Using MATCH_ALL bypasses Package Visibility rules so MmsService can resolve the provider.
-            ProviderInfo pi = getPackageManager().resolveContentProvider(authority, PackageManager.MATCH_ALL);
+            ProviderInfo pi = getPackageManager().resolveContentProviderAsUser(authority, PackageManager.MATCH_ALL, callingUser);
             if (pi != null) {
                 if (pi.applicationInfo.uid == callingUid) {
                     return true;
