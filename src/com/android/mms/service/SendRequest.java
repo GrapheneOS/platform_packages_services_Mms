@@ -32,7 +32,6 @@ import android.provider.Telephony;
 import android.service.carrier.CarrierMessagingService;
 import android.service.carrier.CarrierMessagingServiceWrapper;
 import android.telephony.SmsManager;
-import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
 
@@ -189,18 +188,8 @@ public class SendRequest extends MmsRequest {
     protected Uri persistIfRequired(Context context, int result, byte[] response) {
         final String requestId = getRequestId();
 
-        SubscriptionManager subManager = context.getSystemService(SubscriptionManager.class);
-        UserHandle userHandle = null;
-        long identity = Binder.clearCallingIdentity();
-        try {
-            if ((subManager != null) && (subManager.isActiveSubscriptionId(mSubId))) {
-                userHandle = subManager.getSubscriptionUserHandle(mSubId);
-            }
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
-
-        if (!SmsApplication.shouldWriteMessageForPackageAsUser(mCreator, context, userHandle)) {
+        if (!SmsApplication.shouldWriteMessageForPackageAsUser(
+                mCreator, context, UserHandle.of(mCallingUser))) {
             return null;
         }
 
@@ -211,7 +200,7 @@ public class SendRequest extends MmsRequest {
                     + MmsService.formatCrossStackMessageId(mMessageId));
             return null;
         }
-        identity = Binder.clearCallingIdentity();
+        final long identity = Binder.clearCallingIdentity();
         try {
             final boolean supportContentDisposition =
                     mMmsConfig.getBoolean(SmsManager.MMS_CONFIG_SUPPORT_MMS_CONTENT_DISPOSITION);
