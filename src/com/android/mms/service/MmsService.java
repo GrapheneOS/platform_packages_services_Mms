@@ -1062,6 +1062,9 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                 // the uri ends with "inbox" or something else like that
             }
             if (msgId != -1) {
+                if (!isValidContentUri(contentUri, creator, callingUser, false /* isWrite */)) {
+                    return null;
+                }
                 LogUtil.v("persistPendingMmsIfRequired: skip persisting the existing message");
                 return ContentUris.withAppendedId(Telephony.Mms.Draft.CONTENT_URI, msgId);
             }
