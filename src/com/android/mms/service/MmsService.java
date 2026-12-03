@@ -245,7 +245,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
                                 Collections.emptyList(),
                                 Runnable::run, (status) -> {
                                     if (status != UPGRADE_STATUS_ACCEPTED) {
-                                        // Fallback to standard SMS. Passing messageUri here will
+                                        // Fallback to standard MMS. Passing messageUri here will
                                         // ensure that we update the existing entry in the db
                                         // instead of creating a new one
                                          sendMessageWithoutUpgrade(subId, callingUser, callingPkg,
@@ -1209,7 +1209,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
             }
         } else {
             int contentUriUserID = ContentProvider.getUserIdFromUri(
-                    contentUri, UserHandle.myUserId());
+                    contentUri, callingUser);
             if (callingUser != contentUriUserID) {
                 LogUtil.e("Uri belongs to a different user. contentUriUserId is: "
                         + contentUriUserID + " and calling User ID is:" + callingUser);
